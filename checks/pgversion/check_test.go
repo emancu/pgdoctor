@@ -25,8 +25,12 @@ func (f pgVersioner) PGVersion(context.Context) (db.PGVersionRow, error) {
 func Test_Version(t *testing.T) {
 	t.Parallel()
 
+	floor := pgversion.Config{WarnBelow: "18.6", FailBelow: "18.6"}
+	band := pgversion.Config{WarnBelow: "18.6", FailBelow: "17"}
+
 	type testCase struct {
 		Name             string
+		Config           pgversion.Config
 		Row              db.PGVersionRow
 		ExpectedSeverity check.Severity
 		ExpectedDetails  string
@@ -34,31 +38,70 @@ func Test_Version(t *testing.T) {
 
 	testCases := []testCase{
 		{
-			Name:             "PG 13 - end of life",
+			Name:             "PG 13 - below the default fail version",
+			Config:           pgversion.DefaultConfig(),
 			Row:              db.PGVersionRow{Major: 13, Minor: 0},
 			ExpectedSeverity: check.SeverityFail,
-			ExpectedDetails:  "PostgreSQL 13 which is past end of life",
+			ExpectedDetails:  "Running PostgreSQL 13.0, which is below fail_below 14. Upgrade to PostgreSQL 15 or later.",
 		},
 		{
-			Name:             "PG 14 - approaching EOL",
-			Row:              db.PGVersionRow{Major: 14, Minor: 0},
+			Name:             "PG 14 - below the default warn version",
+			Config:           pgversion.DefaultConfig(),
+			Row:              db.PGVersionRow{Major: 14, Minor: 12},
 			ExpectedSeverity: check.SeverityWarn,
-			ExpectedDetails:  "PostgreSQL 14 which is approaching end of life",
+			ExpectedDetails:  "Running PostgreSQL 14.12, which is below warn_below 15. Upgrade to PostgreSQL 15 or later.",
 		},
 		{
 			Name:             "PG 15 - supported",
+			Config:           pgversion.DefaultConfig(),
 			Row:              db.PGVersionRow{Major: 15, Minor: 0},
 			ExpectedSeverity: check.SeverityPass,
 		},
 		{
-			Name:             "PG 16 - supported",
-			Row:              db.PGVersionRow{Major: 16, Minor: 0},
+			Name:             "PG 17 - current",
+			Config:           pgversion.DefaultConfig(),
+			Row:              db.PGVersionRow{Major: 17, Minor: 0},
 			ExpectedSeverity: check.SeverityPass,
 		},
 		{
-			Name:             "PG 17 - current",
-			Row:              db.PGVersionRow{Major: 17, Minor: 0},
+			Name:             "PG 18.5 - below a minor floor",
+			Config:           floor,
+			Row:              db.PGVersionRow{Major: 18, Minor: 5},
+			ExpectedSeverity: check.SeverityFail,
+			ExpectedDetails:  "Running PostgreSQL 18.5, which is below fail_below 18.6. Upgrade to PostgreSQL 18.6 or later.",
+		},
+		{
+			Name:             "PG 18.6 - at a minor floor",
+			Config:           floor,
+			Row:              db.PGVersionRow{Major: 18, Minor: 6},
 			ExpectedSeverity: check.SeverityPass,
+		},
+		{
+			Name:             "PG 17.9 - below a minor floor on an older major",
+			Config:           floor,
+			Row:              db.PGVersionRow{Major: 17, Minor: 9},
+			ExpectedSeverity: check.SeverityFail,
+			ExpectedDetails:  "Running PostgreSQL 17.9, which is below fail_below 18.6.",
+		},
+		{
+			Name:             "PG 19.0 - above a minor floor",
+			Config:           floor,
+			Row:              db.PGVersionRow{Major: 19, Minor: 0},
+			ExpectedSeverity: check.SeverityPass,
+		},
+		{
+			Name:             "PG 17.9 - between the fail and warn versions",
+			Config:           band,
+			Row:              db.PGVersionRow{Major: 17, Minor: 9},
+			ExpectedSeverity: check.SeverityWarn,
+			ExpectedDetails:  "Running PostgreSQL 17.9, which is below warn_below 18.6.",
+		},
+		{
+			Name:             "PG 16.12 - below the fail version",
+			Config:           band,
+			Row:              db.PGVersionRow{Major: 16, Minor: 12},
+			ExpectedSeverity: check.SeverityFail,
+			ExpectedDetails:  "Running PostgreSQL 16.12, which is below fail_below 17. Upgrade to PostgreSQL 18.6 or later.",
 		},
 	}
 
@@ -67,7 +110,7 @@ func Test_Version(t *testing.T) {
 			t.Parallel()
 
 			versioner := newStaticVersioner(tc.Row)
-			checker := pgversion.New(versioner)
+			checker := pgversion.New(versioner, tc.Config)
 
 			report, err := checker.Check(context.Background())
 			require.NoError(t, err)
@@ -76,6 +119,56 @@ func Test_Version(t *testing.T) {
 			require.Equal(t, 1, len(results))
 			require.Equal(t, tc.ExpectedSeverity, results[0].Severity)
 			require.Contains(t, results[0].Details, tc.ExpectedDetails)
+		})
+	}
+}
+
+func Test_InvalidConfig(t *testing.T) {
+	t.Parallel()
+
+	checker := pgversion.New(newStaticVersioner(db.PGVersionRow{Major: 18, Minor: 6}), pgversion.Config{})
+
+	_, err := checker.Check(context.Background())
+
+	require.ErrorContains(t, err, "configs/pg-version: warn_below")
+}
+
+func TestConfigValidate(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name       string
+		warn, fail string
+		wantErr    bool
+	}{
+		{"defaults", "15", "14", false},
+		{"minor versions", "18.6", "18.6", false},
+		{"warn above fail", "18.6", "17", false},
+		{"two-digit minor", "18.10", "18.9", false},
+		{"warn below fail", "17", "18.6", true},
+		{"empty warn", "", "14", true},
+		{"empty fail", "15", "", true},
+		{"patch version", "18.6.1", "14", true},
+		{"patch version on the fail version", "18.6", "17.2.1", true},
+		{"trailing dot", "18.", "14", true},
+		{"negative minor", "18.-1", "14", true},
+		{"not a number", "latest", "14", true},
+		{"zero patch version", "18.6.0", "14", true},
+		{"v prefix", "v18", "14", true},
+		{"prerelease", "18.6-beta", "14", true},
+		{"build metadata", "18.6+rds", "14", true},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := pgversion.Config{WarnBelow: tt.warn, FailBelow: tt.fail}.Validate()
+			if tt.wantErr {
+				require.Error(t, err)
+			} else {
+				require.NoError(t, err)
+			}
 		})
 	}
 }

@@ -201,10 +201,26 @@ func AllChecks() []check.Package {
 		{
 			Metadata: pgversion.Metadata,
 			New: func(conn db.DBTX, cfg check.Config) (check.Checker, error) {
+				c := pgversion.DefaultConfig()
 				if v, ok := cfg[pgversion.Metadata().CheckID]; ok {
-					return nil, fmt.Errorf("invalid config: got %T, the check accepts no settings", v)
+					if c, ok = v.(pgversion.Config); !ok {
+						return nil, fmt.Errorf("invalid config: got %T, want pgversion.Config", v)
+					}
 				}
-				return pgversion.New(db.New(conn)), nil
+				if err := c.Validate(); err != nil {
+					return nil, fmt.Errorf("invalid config: %w", err)
+				}
+				return pgversion.New(db.New(conn), c), nil
+			},
+			DecodeConfig: func(data []byte) (any, error) {
+				c := pgversion.DefaultConfig()
+				if err := decodeConfig(data, &c); err != nil {
+					return nil, err
+				}
+				if err := c.Validate(); err != nil {
+					return nil, err
+				}
+				return c, nil
 			},
 		},
 		{

@@ -1,11 +1,12 @@
 # PostgreSQL Version Check
 
-Verifies that PostgreSQL databases are running a supported major version, requiring PostgreSQL 15 or higher.
+Checks the PostgreSQL version against the configured minimum versions. By default it warns below PostgreSQL 15 and fails below PostgreSQL 14. Both versions can be set, down to the minor version (see Configuration).
 
 ## What it checks
 
-- PostgreSQL major version (must be 15+)
-- Version support lifecycle and end-of-life status
+- PostgreSQL major and minor version, read from `server_version_num`
+- WARN below `warn_below` (default 15)
+- FAIL below `fail_below` (default 14)
 
 ## Why it matters
 
@@ -15,18 +16,35 @@ Running outdated PostgreSQL versions poses serious risks:
 - **Support lifecycle**: Unsupported versions receive no bug fixes or updates
 - **Infrastructure compatibility**: Modern tools and extensions require recent versions
 
-PostgreSQL 15+ provides critical features for modern infrastructure:
+Each major version adds features that modern infrastructure relies on, for example:
 - **Faster WAL decoding**: Improves CDC pipeline performance
 - **Replication slots from replicas**: Enables high-availability architectures
 - **Enhanced logical replication**: Supports IDENTITY REPLICA FULL for better data integrity
 - **Performance improvements**: Query optimization and resource management
 - **Better monitoring**: Improved observability and diagnostic tools
 
+Minor versions carry only bug and security fixes, so an old minor version misses those fixes for no gain.
+
 Staying on old versions leads to:
 - Accumulating technical debt
 - Increasingly difficult and risky upgrades
 - Security compliance issues
 - Performance degradation compared to modern versions
+
+## Configuration
+
+| Key | Description | Default |
+|-----|-------------|---------|
+| `warn_below` | Version below which the check is WARN | `15` |
+| `fail_below` | Version below which the check is FAIL | `14` |
+
+Each value is a major version such as `15` or a major and minor version such as `18.6`. PostgreSQL has no patch version, so a value such as `18.6.1` is an error. `warn_below` must not be lower than `fail_below`. Quote a version with a minor part: other YAML tools read `18.10` as the number `18.1`.
+
+```yaml
+pg-version:
+  warn_below: "18.6"
+  fail_below: "17"
+```
 
 ## How to Fix
 
@@ -36,12 +54,14 @@ Upgrade PostgreSQL using your preferred upgrade strategy:
 
 1. **Review**: Check the [PostgreSQL release notes](https://www.postgresql.org/docs/release/) for your target version
 
-2. **Upgrade options**:
+2. **Minor version upgrade**, such as 18.5 to 18.6: install the new binaries and restart, or apply the minor version upgrade of your managed service (for example an RDS engine minor version upgrade). A minor upgrade needs no `pg_upgrade` and no dump and restore.
+
+3. **Major version upgrade options**:
    - **pg_upgrade**: In-place major version upgrade (requires downtime)
    - **Logical replication**: Set up replication to a new version instance for zero-downtime migration
    - **Managed service tools**: Use your cloud provider's upgrade tooling (e.g., AWS RDS, GCP Cloud SQL)
 
-3. **Monitor** application behavior after upgrade
+4. **Monitor** application behavior after upgrade
 
 ### Pre-Upgrade Checklist
 
