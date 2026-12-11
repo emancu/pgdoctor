@@ -163,7 +163,7 @@ func TestAllChecks_New(t *testing.T) {
 		{"invalid value", "session-settings", check.Config{"session-settings": sessionsettings.Config{}}, "invalid config: timeout"},
 		{"wrong type", "session-settings", check.Config{"session-settings": replicationlag.DefaultConfig()}, "want sessionsettings.Config"},
 		{"pointer", "session-settings", check.Config{"session-settings": &sessionsettings.Config{Timeout: 2000}}, "want sessionsettings.Config"},
-		{"check without settings", "pg-version", check.Config{"pg-version": struct{}{}}, "accepts no settings"},
+		{"check without settings", "invalid-indexes", check.Config{"invalid-indexes": struct{}{}}, "accepts no settings"},
 	}
 
 	for _, tt := range tests {

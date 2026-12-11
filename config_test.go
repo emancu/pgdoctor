@@ -15,6 +15,7 @@ import (
 
 	"github.com/emancu/pgdoctor/check"
 	"github.com/emancu/pgdoctor/checks/partitioning"
+	"github.com/emancu/pgdoctor/checks/pgversion"
 	"github.com/emancu/pgdoctor/checks/pktypes"
 	"github.com/emancu/pgdoctor/checks/replicationlag"
 	"github.com/emancu/pgdoctor/checks/sequencehealth"
@@ -55,7 +56,7 @@ func TestLoadConfig(t *testing.T) {
 		},
 		{
 			name:    "check without settings",
-			content: "pg-version: {}\n",
+			content: "invalid-indexes: {}\n",
 			want:    check.Config{},
 		},
 		{
@@ -66,6 +67,16 @@ func TestLoadConfig(t *testing.T) {
 				LargeUnpartitionedMinRows:     50_000_000,
 				TransientUnpartitionedMinRows: 10_000_000,
 			}},
+		},
+		{
+			name:    "postgres minor version floor",
+			content: "pg-version:\n  warn_below: \"18.6\"\n  fail_below: \"18.6\"\n",
+			want:    check.Config{"pg-version": pgversion.Config{WarnBelow: "18.6", FailBelow: "18.6"}},
+		},
+		{
+			name:    "unquoted postgres versions keep their text",
+			content: "pg-version:\n  warn_below: 18.10\n  fail_below: 17\n",
+			want:    check.Config{"pg-version": pgversion.Config{WarnBelow: "18.10", FailBelow: "17"}},
 		},
 		{
 			name:    "role timeout and table prefixes",
@@ -166,8 +177,8 @@ func TestLoadConfigInvalid(t *testing.T) {
 		},
 		{
 			name:    "key on a check without settings",
-			content: "pg-version:\n  minimum: 16\n",
-			want:    []string{"pg-version: the check accepts no settings"},
+			content: "invalid-indexes:\n  minimum: 16\n",
+			want:    []string{"invalid-indexes: the check accepts no settings"},
 		},
 		{
 			name:    "timeout that is not an integer",
@@ -188,6 +199,11 @@ func TestLoadConfigInvalid(t *testing.T) {
 			name:    "warn not below the default fail",
 			content: "pk-types:\n  usage_warn_percent: 95\n",
 			want:    []string{"pk-types: usage_warn_percent 95 must be lower than usage_fail_percent 90"},
+		},
+		{
+			name:    "postgres warn version below the default fail version",
+			content: "pg-version:\n  warn_below: \"13\"\n",
+			want:    []string{"pg-version: warn_below 13 must not be lower than fail_below 14"},
 		},
 		{
 			name:    "every problem is reported",
@@ -389,9 +405,9 @@ func TestLoadConfigEmptyAliasForCheckWithoutSettings(t *testing.T) {
 	t.Parallel()
 
 	for _, content := range []string{
-		"pg-version: &empty {}\ncache-efficiency: *empty\n",
-		"pg-version: {<<: {}}\n",
-		"pg-version:\n",
+		"invalid-indexes: &empty {}\ncache-efficiency: *empty\n",
+		"invalid-indexes: {<<: {}}\n",
+		"invalid-indexes:\n",
 	} {
 		_, err := LoadConfig(writeConfig(t, content), AllChecks())
 		require.NoError(t, err, content)

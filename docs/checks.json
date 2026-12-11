@@ -76,7 +76,7 @@
       "id": "pg-version",
       "name": "PostgreSQL Version",
       "category": "configs",
-      "description": "Checks if PostgreSQL version is supported and up to date"
+      "description": "Checks the PostgreSQL version against the configured minimum versions"
     },
     {
       "id": "pk-types",

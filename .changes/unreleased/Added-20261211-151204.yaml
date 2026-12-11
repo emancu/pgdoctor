@@ -1,0 +1,6 @@
+kind: Added
+body: '`warn_below` and `fail_below` set the versions below which the check warns and fails, as a major version such as `15` or a major and minor version such as `18.6`. The defaults stay 15 and 14. The finding names the setting that the server version is below'
+time: 2026-12-11T15:12:04.307409Z
+custom:
+    Component: pg-version
+    PR: "215"

@@ -135,7 +135,7 @@ pgdoctor completion bash > /etc/bash_completion.d/pgdoctor
 ### configs
 | Check | Description |
 |-------|-------------|
-| `pg-version` | PostgreSQL version support status |
+| `pg-version` | PostgreSQL version against the configured minimum versions |
 | `session-settings` | Role-level timeout and logging configurations |
 | `replication-slots` | Replication slot configuration and health |
 | `connection-health` | Connection pool saturation, idle ratios, stuck transactions |
