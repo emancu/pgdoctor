@@ -1,6 +1,0 @@
-kind: Breaking
-body: '`pgversion.New` takes a `pgversion.Config`'
-time: 2026-12-11T15:12:04.321655Z
-custom:
-    Component: pg-version
-    PR: "215"
