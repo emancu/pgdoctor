@@ -2331,6 +2331,27 @@ func (q *Queries) SessionStatistics(ctx context.Context) (SessionStatisticsRow, 
 	return i, err
 }
 
+const tLSKeyExchange = `-- name: TLSKeyExchange :one
+SELECT
+  current_setting('ssl')::text AS ssl
+  , coalesce(current_setting('ssl_groups', true), current_setting('ssl_ecdh_curve'))::text AS groups
+  , current_setting('ssl_min_protocol_version')::text AS min_protocol
+`
+
+type TLSKeyExchangeRow struct {
+	Ssl         string
+	Groups      string
+	MinProtocol string
+}
+
+// PostgreSQL 18 renamed ssl_ecdh_curve to ssl_groups.
+func (q *Queries) TLSKeyExchange(ctx context.Context) (TLSKeyExchangeRow, error) {
+	row := q.db.QueryRow(ctx, tLSKeyExchange)
+	var i TLSKeyExchangeRow
+	err := row.Scan(&i.Ssl, &i.Groups, &i.MinProtocol)
+	return i, err
+}
+
 const tableActivity = `-- name: TableActivity :many
 SELECT
   (schemaname || '.' || relname)::text AS table_name

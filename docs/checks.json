@@ -145,6 +145,12 @@
       "description": "Monitors temporary file creation indicating work_mem exhaustion"
     },
     {
+      "id": "tls-key-exchange",
+      "name": "TLS Key Exchange",
+      "category": "configs",
+      "description": "Checks that the server offers post-quantum (ML-KEM) TLS key exchange"
+    },
+    {
       "id": "toast-storage",
       "name": "TOAST Storage Analysis",
       "category": "schema",
