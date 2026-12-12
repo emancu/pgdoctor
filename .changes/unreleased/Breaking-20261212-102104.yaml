@@ -1,0 +1,6 @@
+kind: Breaking
+body: the defaults are WARN below 16 and FAIL below 15, because 14.25 is the final release of PostgreSQL 14
+time: 2026-12-12T10:21:04.27545Z
+custom:
+    Component: pg-version
+    PR: "217"
