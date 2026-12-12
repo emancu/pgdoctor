@@ -137,6 +137,7 @@ pgdoctor completion bash > /etc/bash_completion.d/pgdoctor
 |-------|-------------|
 | `pg-version` | PostgreSQL version against the configured minimum versions |
 | `session-settings` | Role-level timeout and logging configurations |
+| `tls-key-exchange` | Post-quantum (ML-KEM) TLS key exchange and the TLS 1.3 minimum |
 | `replication-slots` | Replication slot configuration and health |
 | `connection-health` | Connection pool saturation, idle ratios, stuck transactions |
 | `connection-efficiency` | Session statistics for connection pool efficiency (PG 14+) |

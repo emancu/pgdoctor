@@ -31,6 +31,7 @@ import (
 	"github.com/emancu/pgdoctor/checks/tableseqscans"
 	"github.com/emancu/pgdoctor/checks/tablevacuumhealth"
 	"github.com/emancu/pgdoctor/checks/tempusage"
+	"github.com/emancu/pgdoctor/checks/tlskeyexchange"
 	"github.com/emancu/pgdoctor/checks/toaststorage"
 	"github.com/emancu/pgdoctor/checks/uuiddefaults"
 	"github.com/emancu/pgdoctor/checks/uuidtypes"
@@ -416,6 +417,31 @@ func AllChecks() []check.Package {
 					return nil, fmt.Errorf("invalid config: got %T, the check accepts no settings", v)
 				}
 				return tempusage.New(db.New(conn)), nil
+			},
+		},
+		{
+			Metadata: tlskeyexchange.Metadata,
+			New: func(conn db.DBTX, cfg check.Config) (check.Checker, error) {
+				c := tlskeyexchange.DefaultConfig()
+				if v, ok := cfg[tlskeyexchange.Metadata().CheckID]; ok {
+					if c, ok = v.(tlskeyexchange.Config); !ok {
+						return nil, fmt.Errorf("invalid config: got %T, want tlskeyexchange.Config", v)
+					}
+				}
+				if err := c.Validate(); err != nil {
+					return nil, fmt.Errorf("invalid config: %w", err)
+				}
+				return tlskeyexchange.New(db.New(conn), c), nil
+			},
+			DecodeConfig: func(data []byte) (any, error) {
+				c := tlskeyexchange.DefaultConfig()
+				if err := decodeConfig(data, &c); err != nil {
+					return nil, err
+				}
+				if err := c.Validate(); err != nil {
+					return nil, err
+				}
+				return c, nil
 			},
 		},
 		{

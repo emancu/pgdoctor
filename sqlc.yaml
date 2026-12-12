@@ -31,6 +31,7 @@ sql:
       - "checks/tableactivity"
       - "checks/extensionversions"
       - "checks/querystatscapacity"
+      - "checks/tlskeyexchange"
     database:
       uri: "postgres://postgres:postgres@localhost:5432/postgres?sslmode=disable"
     gen:
