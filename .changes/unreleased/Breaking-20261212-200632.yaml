@@ -3,4 +3,4 @@ body: removes `fail_below_minor`. `pg-version` checks the version against end of
 time: 2026-12-12T20:06:32.247414Z
 custom:
     Component: pg-version
-    PR: "0"
+    PR: "223"
