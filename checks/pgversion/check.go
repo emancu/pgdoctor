@@ -24,9 +24,8 @@ type VersionQueries interface {
 }
 
 type Config struct {
-	WarnBelow      string   `yaml:"warn_below"`
-	FailBelow      string   `yaml:"fail_below"`
-	FailBelowMinor []string `yaml:"fail_below_minor"`
+	WarnBelow string `yaml:"warn_below"`
+	FailBelow string `yaml:"fail_below"`
 }
 
 func DefaultConfig() Config {
@@ -34,10 +33,7 @@ func DefaultConfig() Config {
 }
 
 func (c Config) Validate() error {
-	if _, _, err := c.versions(); err != nil {
-		return err
-	}
-	_, err := c.minorFloors()
+	_, _, err := c.versions()
 	return err
 }
 
@@ -54,26 +50,7 @@ func (c Config) versions() (warn, fail *goversion.Version, err error) {
 	return warn, fail, nil
 }
 
-func (c Config) minorFloors() (map[int]*goversion.Version, error) {
-	floors := map[int]*goversion.Version{}
-	for _, s := range c.FailBelowMinor {
-		if !minorOnly.MatchString(s) {
-			return nil, fmt.Errorf("fail_below_minor: %q is not a version such as 18.6", s)
-		}
-		v := goversion.Must(goversion.NewVersion(s))
-		major := v.Segments()[0]
-		if prev, ok := floors[major]; ok {
-			return nil, fmt.Errorf("fail_below_minor: %s and %s have the same major version", prev.Original(), s)
-		}
-		floors[major] = v
-	}
-	return floors, nil
-}
-
-var (
-	majorMinor = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
-	minorOnly  = regexp.MustCompile(`^[0-9]+\.[0-9]+$`)
-)
+var majorMinor = regexp.MustCompile(`^[0-9]+(\.[0-9]+)?$`)
 
 func minorVersion(key, s string) (*goversion.Version, error) {
 	if !majorMinor.MatchString(s) {
@@ -116,10 +93,6 @@ func (c *checker) Check(ctx context.Context) (*check.Report, error) {
 	if err != nil {
 		return nil, fmt.Errorf("running %s/%s: %w", check.CategoryConfigs, report.CheckID, err)
 	}
-	floors, err := c.cfg.minorFloors()
-	if err != nil {
-		return nil, fmt.Errorf("running %s/%s: %w", check.CategoryConfigs, report.CheckID, err)
-	}
 
 	row, err := c.versioner.PGVersion(ctx)
 	if err != nil {
@@ -127,18 +100,7 @@ func (c *checker) Check(ctx context.Context) (*check.Report, error) {
 	}
 
 	running := goversion.Must(goversion.NewVersion(fmt.Sprintf("%d.%d", row.Major, row.Minor)))
-	floor := floors[int(row.Major)]
-
-	var severity check.Severity
-	var key, threshold, target string
-	switch {
-	case running.LessThan(fail):
-		severity, key, threshold, target = check.SeverityFail, "fail_below", c.cfg.FailBelow, c.cfg.WarnBelow
-	case floor != nil && running.LessThan(floor):
-		severity, key, threshold, target = check.SeverityFail, "fail_below_minor", floor.Original(), floor.Original()
-	case running.LessThan(warn):
-		severity, key, threshold, target = check.SeverityWarn, "warn_below", c.cfg.WarnBelow, c.cfg.WarnBelow
-	default:
+	if !running.LessThan(warn) {
 		report.AddFinding(check.Finding{
 			Name:     report.Name,
 			ID:       report.CheckID,
@@ -148,12 +110,17 @@ func (c *checker) Check(ctx context.Context) (*check.Report, error) {
 		return report, nil
 	}
 
+	severity, key, threshold := check.SeverityWarn, "warn_below", c.cfg.WarnBelow
+	if running.LessThan(fail) {
+		severity, key, threshold = check.SeverityFail, "fail_below", c.cfg.FailBelow
+	}
+
 	report.AddFinding(check.Finding{
 		ID:       report.CheckID,
 		Name:     report.Name,
 		Severity: severity,
 		Details: fmt.Sprintf("Running PostgreSQL %d.%d, which is below %s %s. Upgrade to PostgreSQL %s or later.",
-			row.Major, row.Minor, key, threshold, target),
+			row.Major, row.Minor, key, threshold, c.cfg.WarnBelow),
 	})
 
 	return report, nil
