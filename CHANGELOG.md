@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.12.0] - 2026-12-12
+
+### Breaking changes
+
+- **pg-version**: removes `fail_below_minor`. `pg-version` checks the version against end of life only. A `--config` file with `fail_below_minor` is now an error ([#223](https://github.com/emancu/pgdoctor/pull/223)).
+
 ## [0.11.1] - 2026-12-12
 
 ### Fixed
