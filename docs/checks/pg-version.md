@@ -1,13 +1,18 @@
 # PostgreSQL Version Check
 
-Checks the PostgreSQL version against the configured minimum versions. By default it warns below PostgreSQL 16 and fails below PostgreSQL 15. Both versions can be set, down to the minor version, and each major version can have its own minimum minor version (see Configuration).
+Checks the PostgreSQL version against end of life. By default it warns below PostgreSQL 16 and fails below PostgreSQL 15. Both versions can be set, down to the minor version (see Configuration).
+
+## Purpose
+
+`pg-version` answers one question: does the PostgreSQL project still support this version? The defaults follow the [PostgreSQL versioning policy](https://www.postgresql.org/support/versioning/): FAIL for a major version that gets no more fixes, and WARN for the next major version to reach end of life.
+
+`pg-version` is not a tool for upgrade policy. An organization target, such as "every server on 18.7 by a given date", needs a deadline and an owner. This check has no deadline: a threshold above end of life makes servers FAIL today, with no date to plan against. Put such a target in a check of your own (see [Contrib Checks](https://github.com/emancu/pgdoctor/blob/master/AGENTS.md#consumer-pattern-contrib-checks)).
 
 ## What it checks
 
 - PostgreSQL major and minor version, read from `server_version_num`
 - WARN below `warn_below` (default 16)
 - FAIL below `fail_below` (default 15)
-- FAIL below the `fail_below_minor` entry for the major version of the server (default none)
 
 PostgreSQL 14.25, released on 12 November 2026, is the final release of PostgreSQL 14 ([versioning policy](https://www.postgresql.org/support/versioning/)). PostgreSQL 14 gets no more security fixes, so the default fails below 15.
 
@@ -26,7 +31,7 @@ Each major version adds features that modern infrastructure relies on, for examp
 - **Performance improvements**: Query optimization and resource management
 - **Better monitoring**: Improved observability and diagnostic tools
 
-Minor versions carry only bug and security fixes, so an old minor version misses those fixes for no gain. The PostgreSQL project releases the same fixes for all supported major versions on the same day, for example 18.7, 17.12, 16.16 and 15.20. `fail_below_minor` sets this minimum for each major version.
+Minor versions carry only bug and security fixes, so an old minor version misses those fixes for no gain.
 
 Staying on old versions leads to:
 - Accumulating technical debt
@@ -40,20 +45,14 @@ Staying on old versions leads to:
 |-----|-------------|---------|
 | `warn_below` | Version below which the check is WARN | `16` |
 | `fail_below` | Version below which the check is FAIL | `15` |
-| `fail_below_minor` | Minor versions, at most one for each major version. A server on a listed major version and below its minor version is FAIL | none |
 
-The `warn_below` and `fail_below` values are a major version such as `15` or a major and minor version such as `18.6`. A `fail_below_minor` entry is always a major and minor version. PostgreSQL has no patch version, so a value such as `18.6.1` is an error. `warn_below` must not be lower than `fail_below`. Quote a version with a minor part: other YAML tools read `18.10` as the number `18.1`.
-
-`fail_below` applies first, then `fail_below_minor`, then `warn_below`. A major version that is not in `fail_below_minor` has no minimum minor version.
+Each value is a major version such as `15` or a major and minor version such as `18.6`. PostgreSQL has no patch version, so a value such as `18.6.1` is an error. `warn_below` must not be lower than `fail_below`. Quote a version with a minor part: other YAML tools read `18.10` as the number `18.1`.
 
 ```yaml
 pg-version:
-  warn_below: "18"
+  warn_below: "18.6"
   fail_below: "17"
-  fail_below_minor: ["18.7", "17.12"]
 ```
-
-With this example, 17.11 is FAIL, 17.12 is WARN, 18.6 is FAIL, and 18.7 is PASS.
 
 ## How to Fix
 

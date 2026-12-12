@@ -74,11 +74,6 @@ func TestLoadConfig(t *testing.T) {
 			want:    check.Config{"pg-version": pgversion.Config{WarnBelow: "18.6", FailBelow: "18.6"}},
 		},
 		{
-			name:    "postgres minor floor for each major",
-			content: "pg-version:\n  fail_below_minor: [\"18.7\", 17.12]\n",
-			want:    check.Config{"pg-version": pgversion.Config{WarnBelow: "16", FailBelow: "15", FailBelowMinor: []string{"18.7", "17.12"}}},
-		},
-		{
 			name:    "unquoted postgres versions keep their text",
 			content: "pg-version:\n  warn_below: 18.10\n  fail_below: 17\n",
 			want:    check.Config{"pg-version": pgversion.Config{WarnBelow: "18.10", FailBelow: "17"}},
