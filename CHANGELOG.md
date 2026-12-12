@@ -5,6 +5,12 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.11.1] - 2026-12-12
+
+### Fixed
+
+- **tls-key-exchange**: the README no longer speaks about Amazon RDS, and it says that reading `ssl_groups` needs `pg_read_all_settings` (for example through `pg_monitor`) ([#221](https://github.com/emancu/pgdoctor/pull/221)).
+
 ## [0.11.0] - 2026-12-12
 
 ### Added
