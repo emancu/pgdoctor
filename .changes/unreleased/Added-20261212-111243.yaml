@@ -1,6 +1,0 @@
-kind: Added
-body: 'new check: the server offers a post-quantum (ML-KEM) group in `ssl_groups`, and `ssl_min_protocol_version` is `TLSv1.3`. A gap is INFO, or FAIL with `required: true`'
-time: 2026-12-12T11:12:43.319281Z
-custom:
-    Component: tls-key-exchange
-    PR: "219"
