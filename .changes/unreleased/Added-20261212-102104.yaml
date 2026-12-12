@@ -1,6 +1,0 @@
-kind: Added
-body: '`fail_below_minor` sets a minimum minor version for each major version, such as `["18.7", "17.12"]`. A server on a listed major version and below its minor version is FAIL'
-time: 2026-12-12T10:21:04.257074Z
-custom:
-    Component: pg-version
-    PR: "217"
