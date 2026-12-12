@@ -19,6 +19,16 @@ An attacker can record TLS traffic today and decrypt it later with a quantum com
 - The client must offer ML-KEM too: libpq with OpenSSL 3.5 or later, or Go 1.24 or later (`crypto/tls` default).
 - The server cannot show which group a connection negotiated (`pg_stat_ssl` has no group column). Test a client with `openssl s_client -starttls postgres -groups X25519MLKEM768`.
 
+## Permissions
+
+Only superusers and roles with `pg_read_all_settings` (for example through `pg_monitor`) can read `ssl_groups`. Any other role gets the error `permission denied to examine "ssl_groups"`, and the check reports SKIP.
+
+Grant `pg_read_all_settings` (or `pg_monitor`) to the role that runs pgdoctor:
+
+```sql
+GRANT pg_monitor TO pgdoctor;
+```
+
 ## Configuration
 
 | Key | Description | Default |
@@ -34,7 +44,7 @@ tls-key-exchange:
 
 ### For `tls-key-exchange`
 
-Turn TLS on (`ssl = on`) with a server certificate. On Amazon RDS, TLS is always on.
+Turn TLS on (`ssl = on`) with a server certificate.
 
 ### For `ssl_groups`
 
@@ -45,7 +55,7 @@ Turn TLS on (`ssl = on`) with a server certificate. On Amazon RDS, TLS is always
 ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
 ```
 
-On Amazon RDS, set `ssl_groups` in the DB parameter group (`postgres18` family). The parameter is dynamic, so it needs no reboot. RDS Proxy does not support the hybrid groups.
+`ssl_groups` takes effect on a configuration reload. Only new connections use the new groups.
 
 ### For `ssl_min_protocol_version`
 
