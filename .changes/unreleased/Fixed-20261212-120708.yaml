@@ -1,0 +1,6 @@
+kind: Fixed
+body: the README no longer speaks about Amazon RDS, and it says that reading `ssl_groups` needs `pg_read_all_settings` (for example through `pg_monitor`)
+time: 2026-12-12T12:07:08.143433Z
+custom:
+    Component: tls-key-exchange
+    PR: "221"
