@@ -55,7 +55,7 @@ Turn TLS on (`ssl = on`) with a server certificate.
 ssl_groups = 'X25519MLKEM768:X25519:prime256v1'
 ```
 
-`ssl_groups` takes effect on a configuration reload. Only new connections use the new groups.
+`ssl_groups` takes effect on a configuration reload (`SELECT pg_reload_conf();`). Only new connections use the new groups.
 
 ### For `ssl_min_protocol_version`
 
@@ -64,3 +64,28 @@ Confirm that every client supports TLS 1.3, then set:
 ```
 ssl_min_protocol_version = 'TLSv1.3'
 ```
+
+### Verify
+
+1. Confirm the server settings:
+
+```sql
+SHOW ssl_groups;
+SHOW ssl_min_protocol_version;
+```
+
+2. Confirm that a TLS 1.3 handshake with ML-KEM succeeds. The handshake fails if the server does not offer the group:
+
+```bash
+openssl s_client -connect <host>:5432 -starttls postgres -tls1_3 -groups X25519MLKEM768 </dev/null
+```
+
+The `openssl` command needs OpenSSL 3.5 or later.
+
+## References
+
+- [PostgreSQL Documentation: `ssl_groups`](https://www.postgresql.org/docs/current/runtime-config-connection.html#GUC-SSL-GROUPS)
+- [PostgreSQL Documentation: `ssl_min_protocol_version`](https://www.postgresql.org/docs/current/runtime-config-connection.html#GUC-SSL-MIN-PROTOCOL-VERSION)
+- [PostgreSQL Documentation: Predefined Roles](https://www.postgresql.org/docs/current/predefined-roles.html)
+- [RFC 10024: Post-Quantum Traditional (PQ/T) Hybrid Key Agreement Mechanisms for TLS 1.3](https://www.rfc-editor.org/rfc/rfc10024.html)
+- [OpenSSL 3.5 release notes](https://openssl-library.org/news/openssl-3.5-notes/)
