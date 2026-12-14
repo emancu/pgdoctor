@@ -1,0 +1,6 @@
+kind: Changed
+body: the README tells you how to verify the fix, and lists references
+time: 2026-12-14T10:45:49.630814Z
+custom:
+    Component: '`tls-key-exchange`'
+    PR: "225"
