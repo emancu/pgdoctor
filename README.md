@@ -158,7 +158,7 @@ pgdoctor completion bash > /etc/bash_completion.d/pgdoctor
 | Check | Description |
 |-------|-------------|
 | `freeze-age` | Transaction ID age approaching wraparound |
-| `table-bloat` | Dead tuple percentages indicating vacuum issues |
+| `table-bloat` | Estimated heap bloat that a table rewrite gives back |
 | `table-vacuum-health` | Per-table autovacuum configuration and activity |
 | `vacuum-settings` | Autovacuum, maintenance memory, and vacuum cost settings |
 

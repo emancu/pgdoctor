@@ -200,5 +200,5 @@ When no config is provided, the check examines every table.
 
 - `freeze-age`: Monitors transaction ID age at database and table level
 - `vacuum-settings`: Validates global vacuum configuration
-- `table-bloat`: Detects tables with excessive dead tuple bloat
+- `table-bloat`: Estimates heap bloat that a table rewrite gives back
 - `db-statistics`: Validates database-level statistics maturity

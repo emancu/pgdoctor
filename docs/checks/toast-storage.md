@@ -509,7 +509,7 @@ Run these checks together for comprehensive storage health:
 - **`vacuum-settings`** - Autovacuum configuration affects TOAST cleanup
 - **`pk-types`** - Validates primary key types
 - **`sequence-health`** - Sequence capacity issues
-- **`table-bloat`** - Dead tuples in main tables
+- **`table-bloat`** - Heap bloat in main tables
 
 **Run all storage checks together:**
 ```bash

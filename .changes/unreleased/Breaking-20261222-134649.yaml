@@ -1,0 +1,6 @@
+kind: Breaking
+body: 'estimates physical heap bloat from catalog statistics, so it shows the space a repack gives back. The check has one finding: `high-dead-tuples` and `large-bloated-tables` are gone, and `table-vacuum-health/vacuum-stale` reports dead tuples. `table-bloat` is no longer in the `triage` preset'
+time: 2026-12-22T13:46:49.000538Z
+custom:
+    Component: '`table-bloat`'
+    PR: "227"
