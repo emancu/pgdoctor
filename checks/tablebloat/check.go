@@ -1,10 +1,11 @@
-// Package tablebloat implements checks for PostgreSQL table bloat from dead tuples.
+// Package tablebloat implements checks for PostgreSQL heap bloat estimation.
 package tablebloat
 
 import (
 	"context"
 	_ "embed"
 	"fmt"
+	"sort"
 
 	"github.com/emancu/pgdoctor/check"
 	"github.com/emancu/pgdoctor/db"
@@ -15,6 +16,11 @@ var querySQL string
 
 //go:embed README.md
 var readme string
+
+const (
+	warnPctThreshold = 50.0
+	warnBloatBytes   = 10 * check.GiB
+)
 
 type TableBloatQueries interface {
 	TableBloat(context.Context) ([]db.TableBloatRow, error)
@@ -29,7 +35,7 @@ func Metadata() check.Metadata {
 		Category:    check.CategoryVacuum,
 		CheckID:     "table-bloat",
 		Name:        "Table Bloat",
-		Description: "Identifies tables with high dead tuple percentages indicating vacuum issues",
+		Description: "Estimates heap bloat that only a table rewrite gives back",
 		Readme:      readme,
 		SQL:         querySQL,
 	}
@@ -58,127 +64,76 @@ func (c *checker) Check(ctx context.Context) (*check.Report, error) {
 			ID:       report.CheckID,
 			Name:     report.Name,
 			Severity: check.SeverityPass,
-			Details:  "No tables with significant dead tuples found",
+			Details:  "No table has an estimated bloat of 1GiB and 30% or more",
 		})
 		return report, nil
 	}
 
-	checkHighDeadTuples(rows, report)
-	checkLargeBloatedTables(rows, report)
+	sort.Slice(rows, func(i, j int) bool {
+		if rows[i].BloatBytes.Valid != rows[j].BloatBytes.Valid {
+			return rows[i].BloatBytes.Valid
+		}
+		si, sj := rowSeverity(rows[i]), rowSeverity(rows[j])
+		if si != sj {
+			return si > sj
+		}
+		if rows[i].BloatBytes.Int64 != rows[j].BloatBytes.Int64 {
+			return rows[i].BloatBytes.Int64 > rows[j].BloatBytes.Int64
+		}
+		return rows[i].TableName.String < rows[j].TableName.String
+	})
+
+	severity := check.SeverityInfo
+	warnCount, unestimatedCount := 0, 0
+	tableRows := make([]check.TableRow, 0, len(rows))
+	for _, row := range rows {
+		bloat, bloatPct := "-", "-"
+		if row.BloatBytes.Valid {
+			bloat = check.FormatBytes(row.BloatBytes.Int64)
+			bloatPct = fmt.Sprintf("%.1f%%", check.NumericToFloat64(row.BloatPercent))
+		} else {
+			unestimatedCount++
+		}
+		rowSev := rowSeverity(row)
+		if rowSev == check.SeverityWarn {
+			warnCount++
+			severity = check.SeverityWarn
+		}
+		tableRows = append(tableRows, check.TableRow{
+			Cells:    []string{row.TableName.String, check.FormatBytes(row.HeapBytes.Int64), bloat, bloatPct},
+			Severity: rowSev,
+		})
+	}
+
+	details := fmt.Sprintf("%d table(s) listed, %d with >=10GiB or >=50%% bloat", len(rows), warnCount)
+	if unestimatedCount > 0 {
+		details += fmt.Sprintf(", %d without readable statistics", unestimatedCount)
+	}
+	if !rows[0].AnyEstimated.Bool {
+		severity = check.SeveritySkip
+	}
+
+	report.AddFinding(check.Finding{
+		ID:       report.CheckID,
+		Name:     report.Name,
+		Severity: severity,
+		Details:  details,
+		Table: &check.Table{
+			Headers: []string{"Table", "Size", "Bloat", "Bloat %"},
+			Rows:    tableRows,
+		},
+	})
+
+	if severity == check.SeveritySkip {
+		report.Severity = check.SeveritySkip
+	}
 
 	return report, nil
 }
 
-func getDeadTuplePercent(row db.TableBloatRow) float64 {
-	if !row.DeadTuplePercent.Valid {
-		return 0
+func rowSeverity(row db.TableBloatRow) check.Severity {
+	if row.BloatBytes.Int64 >= warnBloatBytes || check.NumericToFloat64(row.BloatPercent) >= warnPctThreshold {
+		return check.SeverityWarn
 	}
-	f, _ := row.DeadTuplePercent.Float64Value()
-	return f.Float64
-}
-
-// checkHighDeadTuples identifies tables with >20% dead tuples (WARN-only: degrades, never stops the DB).
-func checkHighDeadTuples(rows []db.TableBloatRow, report *check.Report) {
-	var bloated []db.TableBloatRow // >20%
-
-	for _, row := range rows {
-		if getDeadTuplePercent(row) >= 20 {
-			bloated = append(bloated, row)
-		}
-	}
-
-	if len(bloated) == 0 {
-		report.AddFinding(check.Finding{
-			ID:       "high-dead-tuples",
-			Name:     "Dead Tuple Percentage",
-			Severity: check.SeverityPass,
-			Details:  "All tables have acceptable dead tuple percentages (<20%)",
-		})
-		return
-	}
-
-	headers := []string{"Table", "Dead %", "Dead Tuples", "Live Tuples", "Size"}
-	tableRows := make([]check.TableRow, 0, len(bloated))
-
-	for _, row := range bloated {
-		tableRows = append(tableRows, check.TableRow{
-			Cells: []string{
-				row.TableName.String,
-				fmt.Sprintf("%.1f%%", getDeadTuplePercent(row)),
-				check.FormatNumber(row.DeadTuples.Int64),
-				check.FormatNumber(row.LiveTuples.Int64),
-				check.FormatBytes(row.TotalSizeBytes.Int64),
-			},
-			Severity: check.SeverityWarn,
-		})
-	}
-
-	report.AddFinding(check.Finding{
-		ID:       "high-dead-tuples",
-		Name:     "Dead Tuple Percentage",
-		Severity: check.SeverityWarn,
-		Details:  fmt.Sprintf("Found %d table(s) with high dead tuple percentage (>20%%)", len(bloated)),
-		Table: &check.Table{
-			Headers: headers,
-			Rows:    tableRows,
-		},
-	})
-}
-
-// checkLargeBloatedTables identifies large tables with notable bloat (WARN-only: chronic waste, never stops the DB).
-func checkLargeBloatedTables(rows []db.TableBloatRow, report *check.Report) {
-	const oneGB = int64(1024 * 1024 * 1024)
-	const tenGB = int64(10 * 1024 * 1024 * 1024)
-
-	var bloated []db.TableBloatRow // >10GB with >20%, or >1GB with >10%
-
-	for _, row := range rows {
-		size := row.TotalSizeBytes.Int64
-		pct := getDeadTuplePercent(row)
-
-		if (size >= tenGB && pct >= 20) || (size >= oneGB && pct >= 10) {
-			bloated = append(bloated, row)
-		}
-	}
-
-	if len(bloated) == 0 {
-		report.AddFinding(check.Finding{
-			ID:       "large-bloated-tables",
-			Name:     "Large Table Bloat",
-			Severity: check.SeverityPass,
-			Details:  "No large tables with significant bloat detected",
-		})
-		return
-	}
-
-	headers := []string{"Table", "Size", "Dead %", "Wasted Space (est)"}
-	tableRows := make([]check.TableRow, 0, len(bloated))
-
-	for _, row := range bloated {
-		pct := getDeadTuplePercent(row)
-		wasted := "-"
-		if row.HeapSizeBytes.Valid {
-			wasted = check.FormatBytes(int64(float64(row.HeapSizeBytes.Int64) * pct / 100))
-		}
-		tableRows = append(tableRows, check.TableRow{
-			Cells: []string{
-				row.TableName.String,
-				check.FormatBytes(row.TotalSizeBytes.Int64),
-				fmt.Sprintf("%.1f%%", pct),
-				wasted,
-			},
-			Severity: check.SeverityWarn,
-		})
-	}
-
-	report.AddFinding(check.Finding{
-		ID:       "large-bloated-tables",
-		Name:     "Large Table Bloat",
-		Severity: check.SeverityWarn,
-		Details:  fmt.Sprintf("Found %d large table(s) with significant bloat, wasting disk space", len(bloated)),
-		Table: &check.Table{
-			Headers: headers,
-			Rows:    tableRows,
-		},
-	})
+	return check.SeverityInfo
 }

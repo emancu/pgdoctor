@@ -100,4 +100,4 @@ SELECT * FROM pgstattuple('index_name');
 ## Related Checks
 
 - `invalid-indexes` - Indexes in invalid state
-- `table-bloat` - Dead tuples in tables (different from index bloat)
+- `table-bloat` - Heap bloat in tables (different from index bloat)

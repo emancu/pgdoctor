@@ -121,7 +121,7 @@ The statistics hold no table writes yet. This is normal right after a restart or
 
 ## Related Checks
 
-- `table-bloat` - Dead tuple accumulation (often caused by high churn)
+- `table-bloat` - Heap bloat (often caused by high churn)
 - `table-vacuum-health` - Vacuum running properly
 - `freeze-age` - Transaction ID wraparound risk
 - `partitioning` - Validates partition setup for large tables

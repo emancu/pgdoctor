@@ -15,7 +15,6 @@ var triageChecks = []string{
 	"connection-efficiency",
 	"replication-lag",
 	"replication-slots",
-	"table-bloat",
 	"table-vacuum-health",
 	"freeze-age",
 	"invalid-indexes",

@@ -367,7 +367,7 @@ A `TableRow` can have a higher severity than its finding. A FAIL row under a WAR
 The CLI groups checks into presets (defined in `internal/cli/presets.go`), selected with `--preset`:
 
 - `all` - every check (the default)
-- `triage` - the subset worth running during an active incident: runtime health and capacity signals (connection health/efficiency, replication lag/slots, table bloat, vacuum health, freeze age, invalid indexes, temp usage, cache efficiency) — not slow schema-design audits.
+- `triage` - the subset worth running during an active incident: runtime health and capacity signals (connection health/efficiency, replication lag/slots, vacuum health, freeze age, invalid indexes, temp usage, cache efficiency) — not slow schema-design audits.
 
 A preset other than `all` takes precedence over `--only`: pgdoctor ignores `--only` and prints a warning to stderr. `--ignore` still removes checks from the preset. For an unknown preset, pgdoctor prints a warning that names the valid presets and uses `all`.
 

@@ -124,7 +124,7 @@
       "id": "table-bloat",
       "name": "Table Bloat",
       "category": "vacuum",
-      "description": "Identifies tables with high dead tuple percentages indicating vacuum issues"
+      "description": "Estimates heap bloat that only a table rewrite gives back"
     },
     {
       "id": "table-seq-scans",

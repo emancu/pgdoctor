@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"testing"
-	"time"
 
 	"github.com/emancu/pgdoctor/check"
 	"github.com/emancu/pgdoctor/checks/tablebloat"
@@ -20,395 +19,230 @@ type mockQueryer struct {
 	err  error
 }
 
-func (m *mockQueryer) TableBloat(ctx context.Context) ([]db.TableBloatRow, error) {
+func (m *mockQueryer) TableBloat(_ context.Context) ([]db.TableBloatRow, error) {
 	return m.rows, m.err
 }
 
-func makeTableRow(
-	tableName string,
-	liveTuples, deadTuples int64,
-	deadTuplePct float64,
-	totalSize int64,
-	lastAutovacuum, lastVacuum *time.Time,
-	autovacuumCount int64,
-) db.TableBloatRow {
-	var deadPct pgtype.Numeric
-	_ = deadPct.Scan(fmt.Sprintf("%.2f", deadTuplePct))
+func bloatedTable(name string, bloatPct float64, bloatBytes, heapBytes int64) db.TableBloatRow {
+	var pct pgtype.Numeric
+	_ = pct.Scan(fmt.Sprintf("%.1f", bloatPct))
 
-	row := db.TableBloatRow{
-		TableName:        pgtype.Text{String: tableName, Valid: true},
-		LiveTuples:       pgtype.Int8{Int64: liveTuples, Valid: true},
-		DeadTuples:       pgtype.Int8{Int64: deadTuples, Valid: true},
-		DeadTuplePercent: deadPct,
-		TotalSizeBytes:   pgtype.Int8{Int64: totalSize, Valid: true},
-		AutovacuumCount:  pgtype.Int8{Int64: autovacuumCount, Valid: true},
-		VacuumCount:      pgtype.Int8{Int64: 0, Valid: true},
+	return db.TableBloatRow{
+		TableName:    pgtype.Text{String: name, Valid: true},
+		HeapBytes:    pgtype.Int8{Int64: heapBytes, Valid: true},
+		BloatBytes:   pgtype.Int8{Int64: bloatBytes, Valid: true},
+		BloatPercent: pct,
+		AnyEstimated: pgtype.Bool{Bool: true, Valid: true},
 	}
-
-	if lastAutovacuum != nil {
-		row.LastAutovacuum = pgtype.Timestamptz{Time: *lastAutovacuum, Valid: true}
-	}
-	if lastVacuum != nil {
-		row.LastVacuum = pgtype.Timestamptz{Time: *lastVacuum, Valid: true}
-	}
-
-	return row
 }
 
-func TestTableBloat_AllHealthy(t *testing.T) {
-	t.Parallel()
-
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-	queryer := &mockQueryer{
-		rows: []db.TableBloatRow{
-			makeTableRow("public.users", 100000, 5000, 5.0, 100*1024*1024, &recentVacuum, nil, 10),
-			makeTableRow("public.orders", 50000, 2000, 4.0, 50*1024*1024, &recentVacuum, nil, 8),
-		},
+func unestimatedTable(name string, heapBytes int64) db.TableBloatRow {
+	return db.TableBloatRow{
+		TableName: pgtype.Text{String: name, Valid: true},
+		HeapBytes: pgtype.Int8{Int64: heapBytes, Valid: true},
 	}
+}
 
-	checker := tablebloat.New(queryer)
+func runCheck(t *testing.T, rows []db.TableBloatRow) *check.Report {
+	t.Helper()
+
+	checker := tablebloat.New(&mockQueryer{rows: rows})
 	report, err := checker.Check(context.Background())
 
 	require.NoError(t, err)
 	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityPass, report.Severity)
-	assert.Len(t, report.Results, 2)
-	assert.Equal(t, "high-dead-tuples", report.Results[0].ID)
-	assert.Equal(t, "large-bloated-tables", report.Results[1].ID)
-	assert.Equal(t, check.SeverityPass, report.Results[0].Severity)
-	assert.Equal(t, check.SeverityPass, report.Results[1].Severity)
-}
 
-func TestTableBloat_HighDeadTuples_Warning(t *testing.T) {
-	t.Parallel()
-
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-	queryer := &mockQueryer{
-		rows: []db.TableBloatRow{
-			makeTableRow("public.events", 100000, 25000, 25.0, 100*1024*1024, &recentVacuum, nil, 5),
-		},
-	}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityWarn, report.Severity)
-
-	highDeadFinding := report.Results[0]
-	assert.Equal(t, "high-dead-tuples", highDeadFinding.ID)
-	assert.Equal(t, check.SeverityWarn, highDeadFinding.Severity)
-	assert.Contains(t, highDeadFinding.Details, "1 table(s)")
-	assert.NotNil(t, highDeadFinding.Table)
-	assert.Len(t, highDeadFinding.Table.Rows, 1)
-	assert.Equal(t, check.SeverityWarn, highDeadFinding.Table.Rows[0].Severity)
-}
-
-func TestTableBloat_HighDeadTuples_ExtremeStaysWarn(t *testing.T) {
-	t.Parallel()
-
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-	queryer := &mockQueryer{
-		rows: []db.TableBloatRow{
-			makeTableRow("public.events", 100000, 80000, 45.0, 500*1024*1024, &recentVacuum, nil, 3),
-		},
-	}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityWarn, report.Severity)
-
-	highDeadFinding := report.Results[0]
-	assert.Equal(t, check.SeverityWarn, highDeadFinding.Severity)
-	require.NotNil(t, highDeadFinding.Table)
-	require.Len(t, highDeadFinding.Table.Rows, 1)
-	assert.Equal(t, check.SeverityWarn, highDeadFinding.Table.Rows[0].Severity)
-}
-
-func TestTableBloat_LargeBloated_Warning(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	queryer := &mockQueryer{
-		rows: []db.TableBloatRow{
-			makeTableRow("public.bookings", 10000000, 1500000, 15.0, 2*oneGB, &recentVacuum, nil, 20),
-		},
-	}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityWarn, report.Severity)
-
-	largeBloatFinding := report.Results[1]
-	assert.Equal(t, "large-bloated-tables", largeBloatFinding.ID)
-	assert.Equal(t, check.SeverityWarn, largeBloatFinding.Severity)
-	assert.Contains(t, largeBloatFinding.Details, "Found 1 large table(s)")
-}
-
-func TestTableBloat_LargeBloated_BigTierStaysWarn(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	queryer := &mockQueryer{
-		rows: []db.TableBloatRow{
-			makeTableRow("public.events", 50000000, 15000000, 25.0, 12*oneGB, &recentVacuum, nil, 15),
-		},
-	}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityWarn, report.Severity)
-
-	largeBloatFinding := report.Results[1]
-	assert.Equal(t, check.SeverityWarn, largeBloatFinding.Severity)
-	require.NotNil(t, largeBloatFinding.Table)
-	require.Len(t, largeBloatFinding.Table.Rows, 1)
-	assert.Equal(t, check.SeverityWarn, largeBloatFinding.Table.Rows[0].Severity)
-}
-
-func TestTableBloat_LargeBloated_WastedSpaceUsesHeapSize(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	row := makeTableRow("public.documents", 8000000, 2000000, 20.0, 10*oneGB, &recentVacuum, nil, 5)
-	row.HeapSizeBytes = pgtype.Int8{Int64: oneGB, Valid: true}
-	queryer := &mockQueryer{rows: []db.TableBloatRow{row}}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	largeBloatFinding := report.Results[1]
-	require.NotNil(t, largeBloatFinding.Table)
-	require.Len(t, largeBloatFinding.Table.Rows, 1)
-	assert.Equal(t, []string{"public.documents", "10.0GiB", "20.0%", "204.8MiB"}, largeBloatFinding.Table.Rows[0].Cells)
-}
-
-func TestTableBloat_LargeBloated_UnmeasuredHeapShowsDash(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	row := makeTableRow("public.documents", 8000000, 2000000, 20.0, 10*oneGB, &recentVacuum, nil, 5)
-	row.HeapSizeBytes = pgtype.Int8{}
-	queryer := &mockQueryer{rows: []db.TableBloatRow{row}}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	largeBloatFinding := report.Results[1]
-	require.NotNil(t, largeBloatFinding.Table)
-	require.Len(t, largeBloatFinding.Table.Rows, 1)
-	assert.Equal(t, []string{"public.documents", "10.0GiB", "20.0%", "-"}, largeBloatFinding.Table.Rows[0].Cells)
-}
-
-func TestTableBloat_MixedSeverity(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	queryer := &mockQueryer{
-		rows: []db.TableBloatRow{
-			// High dead tuples - warn (extreme %, but never escalates past WARN)
-			makeTableRow("public.t1", 100000, 80000, 45.0, 200*1024*1024, &recentVacuum, nil, 5),
-			// High dead tuples - warning
-			makeTableRow("public.t2", 100000, 25000, 25.0, 150*1024*1024, &recentVacuum, nil, 3),
-			// Large bloated - big tier (still WARN)
-			makeTableRow("public.t4", 100000000, 30000000, 30.0, 15*oneGB, &recentVacuum, nil, 10),
-			// Large bloated - warning
-			makeTableRow("public.t5", 10000000, 1500000, 15.0, 2*oneGB, &recentVacuum, nil, 8),
-		},
-	}
-
-	checker := tablebloat.New(queryer)
-	report, err := checker.Check(context.Background())
-
-	require.NoError(t, err)
-	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityWarn, report.Severity)
-	assert.Len(t, report.Results, 2)
-
-	assert.Equal(t, check.SeverityWarn, report.Results[0].Severity, "high-dead-tuples severity")
-	assert.Equal(t, check.SeverityWarn, report.Results[1].Severity, "large-bloated-tables severity")
-
-	for _, finding := range report.Results {
-		assert.NotNil(t, finding.Table)
-	}
-}
-
-func TestTableBloat_EdgeCases_ExactThresholds(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	const tenGB = 10 * oneGB
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	tests := []struct {
-		name                     string
-		row                      db.TableBloatRow
-		expectedHighDeadSeverity check.Severity
-		expectedLargeSeverity    check.Severity
-	}{
-		{
-			name:                     "exactly 20% dead - warning threshold",
-			row:                      makeTableRow("public.t1", 80000, 20000, 20.0, 100*1024*1024, &recentVacuum, nil, 5),
-			expectedHighDeadSeverity: check.SeverityWarn,
-			expectedLargeSeverity:    check.SeverityPass,
-		},
-		{
-			name:                     "exactly 40% dead - still WARN, never escalates",
-			row:                      makeTableRow("public.t2", 60000, 40000, 40.0, 150*1024*1024, &recentVacuum, nil, 3),
-			expectedHighDeadSeverity: check.SeverityWarn,
-			expectedLargeSeverity:    check.SeverityPass,
-		},
-		{
-			name:                     "exactly 1GB + 10% dead - warning",
-			row:                      makeTableRow("public.t5", 9000000, 1000000, 10.0, oneGB, &recentVacuum, nil, 10),
-			expectedHighDeadSeverity: check.SeverityPass,
-			expectedLargeSeverity:    check.SeverityWarn,
-		},
-		{
-			name:                     "exactly 10GB + 20% dead - big tier stays warn",
-			row:                      makeTableRow("public.t6", 40000000, 10000000, 20.0, tenGB, &recentVacuum, nil, 15),
-			expectedHighDeadSeverity: check.SeverityWarn, // 20% triggers high-dead too
-			expectedLargeSeverity:    check.SeverityWarn,
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			queryer := &mockQueryer{rows: []db.TableBloatRow{tt.row}}
-			checker := tablebloat.New(queryer)
-			report, err := checker.Check(context.Background())
-
-			require.NoError(t, err)
-			checktest.AssertSeverityInvariant(t, report)
-			assert.Equal(t, tt.expectedHighDeadSeverity, report.Results[0].Severity, "high-dead-tuples severity")
-			assert.Equal(t, tt.expectedLargeSeverity, report.Results[1].Severity, "large-bloated-tables severity")
-		})
-	}
-}
-
-func TestTableBloat_FindingSeverityEscalation(t *testing.T) {
-	t.Parallel()
-
-	const oneGB = 1024 * 1024 * 1024
-	recentVacuum := time.Now().Add(-1 * time.Hour)
-
-	tests := []struct {
-		name          string
-		rows          []db.TableBloatRow
-		findingIdx    int
-		severity      check.Severity
-		rowSeverities []check.Severity
-	}{
-		{
-			name: "high-dead-tuples never escalates: extreme rows stay warn",
-			rows: []db.TableBloatRow{
-				makeTableRow("public.t1", 100000, 80000, 45.0, 200*1024*1024, &recentVacuum, nil, 5),
-				makeTableRow("public.t2", 100000, 25000, 25.0, 150*1024*1024, &recentVacuum, nil, 3),
-			},
-			findingIdx:    0,
-			severity:      check.SeverityWarn,
-			rowSeverities: []check.Severity{check.SeverityWarn, check.SeverityWarn},
-		},
-		{
-			name: "high-dead-tuples stays warn with only warning rows",
-			rows: []db.TableBloatRow{
-				makeTableRow("public.t1", 100000, 25000, 25.0, 150*1024*1024, &recentVacuum, nil, 3),
-			},
-			findingIdx:    0,
-			severity:      check.SeverityWarn,
-			rowSeverities: []check.Severity{check.SeverityWarn},
-		},
-		{
-			name: "large-bloated-tables stays warn with a big-tier row",
-			rows: []db.TableBloatRow{
-				makeTableRow("public.t1", 50000000, 15000000, 25.0, 12*oneGB, &recentVacuum, nil, 15),
-				makeTableRow("public.t2", 10000000, 1500000, 15.0, 2*oneGB, &recentVacuum, nil, 8),
-			},
-			findingIdx:    1,
-			severity:      check.SeverityWarn,
-			rowSeverities: []check.Severity{check.SeverityWarn, check.SeverityWarn},
-		},
-		{
-			name: "large-bloated-tables stays warn with only warning rows",
-			rows: []db.TableBloatRow{
-				makeTableRow("public.t1", 10000000, 1500000, 15.0, 2*oneGB, &recentVacuum, nil, 8),
-			},
-			findingIdx:    1,
-			severity:      check.SeverityWarn,
-			rowSeverities: []check.Severity{check.SeverityWarn},
-		},
-	}
-
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			queryer := &mockQueryer{rows: tt.rows}
-			checker := tablebloat.New(queryer)
-			report, err := checker.Check(context.Background())
-
-			require.NoError(t, err)
-			checktest.AssertSeverityInvariant(t, report)
-			finding := report.Results[tt.findingIdx]
-			assert.Equal(t, tt.severity, finding.Severity)
-			assert.Equal(t, tt.severity, report.Severity)
-
-			require.NotNil(t, finding.Table)
-			require.Len(t, finding.Table.Rows, len(tt.rowSeverities))
-			for i, rowSeverity := range tt.rowSeverities {
-				assert.Equal(t, rowSeverity, finding.Table.Rows[i].Severity)
-			}
-		})
-	}
+	return report
 }
 
 func TestTableBloat_EmptyResult(t *testing.T) {
 	t.Parallel()
 
-	queryer := &mockQueryer{rows: []db.TableBloatRow{}}
-	checker := tablebloat.New(queryer)
+	report := runCheck(t, []db.TableBloatRow{})
+
+	assert.Equal(t, check.SeverityPass, report.Severity)
+	require.Len(t, report.Results, 1)
+	assert.Equal(t, "table-bloat", report.Results[0].ID)
+	assert.Equal(t, "Table Bloat", report.Results[0].Name)
+	assert.Equal(t, check.SeverityPass, report.Results[0].Severity)
+	assert.Equal(t, "No table has an estimated bloat of 1GiB and 30% or more", report.Results[0].Details)
+	assert.Nil(t, report.Results[0].Table)
+}
+
+func TestTableBloat_SingleRow(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		row      db.TableBloatRow
+		severity check.Severity
+		cells    []string
+	}{
+		{
+			name:     "below both warn thresholds",
+			row:      bloatedTable("public.bookings", 35.0, 2*check.GiB, 5*check.GiB+800*check.MiB),
+			severity: check.SeverityInfo,
+			cells:    []string{"public.bookings", "5.8GiB", "2.0GiB", "35.0%"},
+		},
+		{
+			name:     "warn by percent",
+			row:      bloatedTable("public.events", 55.0, 3*check.GiB/2, 2*check.GiB+800*check.MiB),
+			severity: check.SeverityWarn,
+			cells:    []string{"public.events", "2.8GiB", "1.5GiB", "55.0%"},
+		},
+		{
+			name:     "warn by bytes",
+			row:      bloatedTable("public.audits", 35.0, 12*check.GiB, 34*check.GiB),
+			severity: check.SeverityWarn,
+			cells:    []string{"public.audits", "34.0GiB", "12.0GiB", "35.0%"},
+		},
+		{
+			name:     "exactly 50% is warn",
+			row:      bloatedTable("public.t1", 50.0, 2*check.GiB, 4*check.GiB),
+			severity: check.SeverityWarn,
+			cells:    []string{"public.t1", "4.0GiB", "2.0GiB", "50.0%"},
+		},
+		{
+			name:     "exactly 10GiB is warn",
+			row:      bloatedTable("public.t2", 30.0, 10*check.GiB, 34*check.GiB),
+			severity: check.SeverityWarn,
+			cells:    []string{"public.t2", "34.0GiB", "10.0GiB", "30.0%"},
+		},
+		{
+			name:     "just below both warn thresholds",
+			row:      bloatedTable("public.t3", 49.9, 10*check.GiB-1, 21*check.GiB),
+			severity: check.SeverityInfo,
+			cells:    []string{"public.t3", "21.0GiB", "10.0GiB", "49.9%"},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			report := runCheck(t, []db.TableBloatRow{tt.row})
+
+			require.Len(t, report.Results, 1)
+			finding := report.Results[0]
+			assert.Equal(t, "table-bloat", finding.ID)
+			assert.Equal(t, "Table Bloat", finding.Name)
+			assert.Equal(t, tt.severity, finding.Severity)
+			require.NotNil(t, finding.Table)
+			assert.Equal(t, []string{"Table", "Size", "Bloat", "Bloat %"}, finding.Table.Headers)
+			require.Len(t, finding.Table.Rows, 1)
+			assert.Equal(t, tt.cells, finding.Table.Rows[0].Cells)
+			assert.Equal(t, tt.severity, finding.Table.Rows[0].Severity)
+		})
+	}
+}
+
+func TestTableBloat_UnestimatedOnly(t *testing.T) {
+	t.Parallel()
+
+	report := runCheck(t, []db.TableBloatRow{
+		unestimatedTable("public.a", 2*check.GiB),
+		unestimatedTable("public.b", 5*check.GiB),
+	})
+
+	assert.Equal(t, check.SeveritySkip, report.Severity)
+	finding := report.Results[0]
+	assert.Equal(t, check.SeveritySkip, finding.Severity)
+	assert.Equal(t, "2 table(s) listed, 0 with >=10GiB or >=50% bloat, 2 without readable statistics", finding.Details)
+	for _, row := range finding.Table.Rows {
+		assert.Equal(t, []string{"-", "-"}, row.Cells[2:])
+		assert.Equal(t, check.SeverityInfo, row.Severity)
+	}
+}
+
+func TestTableBloat_UnestimatedNextToHealthy(t *testing.T) {
+	t.Parallel()
+
+	row := unestimatedTable("public.a", 2*check.GiB)
+	row.AnyEstimated = pgtype.Bool{Bool: true, Valid: true}
+
+	report := runCheck(t, []db.TableBloatRow{row})
+
+	assert.Equal(t, check.SeverityPass, report.Severity)
+	assert.Equal(t, check.SeverityInfo, report.Results[0].Severity)
+	assert.Equal(t, "1 table(s) listed, 0 with >=10GiB or >=50% bloat, 1 without readable statistics", report.Results[0].Details)
+}
+
+func TestTableBloat_MixedSortAndDetails(t *testing.T) {
+	t.Parallel()
+
+	report := runCheck(t, []db.TableBloatRow{
+		unestimatedTable("public.z_unread", 50*check.GiB),
+		bloatedTable("public.info_big", 40.0, 8*check.GiB, 20*check.GiB),
+		unestimatedTable("public.a_unread", 2*check.GiB),
+		bloatedTable("public.warn_pct", 60.0, 2*check.GiB, 3*check.GiB+400*check.MiB),
+		bloatedTable("public.warn_bytes", 35.0, 15*check.GiB, 43*check.GiB),
+		bloatedTable("public.info_small", 31.0, 1*check.GiB, 3*check.GiB+300*check.MiB),
+		bloatedTable("public.b_warn_tie", 70.0, 2*check.GiB, 3*check.GiB),
+	})
+
+	finding := report.Results[0]
+	assert.Equal(t, check.SeverityWarn, finding.Severity)
+	assert.Equal(t, check.SeverityWarn, report.Severity)
+	assert.Equal(t, "7 table(s) listed, 3 with >=10GiB or >=50% bloat, 2 without readable statistics", finding.Details)
+
+	var names []string
+	var severities []check.Severity
+	for _, row := range finding.Table.Rows {
+		names = append(names, row.Cells[0])
+		severities = append(severities, row.Severity)
+	}
+	assert.Equal(t, []string{
+		"public.warn_bytes",
+		"public.b_warn_tie",
+		"public.warn_pct",
+		"public.info_big",
+		"public.info_small",
+		"public.a_unread",
+		"public.z_unread",
+	}, names)
+	assert.Equal(t, []check.Severity{
+		check.SeverityWarn,
+		check.SeverityWarn,
+		check.SeverityWarn,
+		check.SeverityInfo,
+		check.SeverityInfo,
+		check.SeverityInfo,
+		check.SeverityInfo,
+	}, severities)
+}
+
+func TestTableBloat_NeverFails(t *testing.T) {
+	t.Parallel()
+
+	report := runCheck(t, []db.TableBloatRow{
+		bloatedTable("public.huge", 95.0, 900*check.GiB, 950*check.GiB),
+		unestimatedTable("public.unread", 2000*check.GiB),
+	})
+
+	assert.Equal(t, check.SeverityWarn, report.Severity)
+	assert.Equal(t, check.SeverityWarn, report.Results[0].Severity)
+	for _, row := range report.Results[0].Table.Rows {
+		assert.NotEqual(t, check.SeverityFail, row.Severity)
+	}
+}
+
+func TestTableBloat_QueryError(t *testing.T) {
+	t.Parallel()
+
+	checker := tablebloat.New(&mockQueryer{err: fmt.Errorf("connection refused")})
 	report, err := checker.Check(context.Background())
 
-	require.NoError(t, err)
-	checktest.AssertSeverityInvariant(t, report)
-	assert.Equal(t, check.SeverityPass, report.Severity)
-	assert.Len(t, report.Results, 1)
-	assert.Equal(t, "table-bloat", report.Results[0].ID)
-	assert.Equal(t, check.SeverityPass, report.Results[0].Severity)
-	assert.Contains(t, report.Results[0].Details, "No tables with significant dead tuples found")
+	require.Error(t, err)
+	assert.Nil(t, report)
+	assert.ErrorContains(t, err, "vacuum/table-bloat")
+	assert.ErrorContains(t, err, "connection refused")
 }
 
 func TestTableBloat_Metadata(t *testing.T) {
 	t.Parallel()
 
-	queryer := &mockQueryer{rows: []db.TableBloatRow{}}
-	checker := tablebloat.New(queryer)
+	metadata := tablebloat.New(&mockQueryer{}).Metadata()
 
-	metadata := checker.Metadata()
 	assert.Equal(t, "table-bloat", metadata.CheckID)
 	assert.Equal(t, "Table Bloat", metadata.Name)
 	assert.Equal(t, check.CategoryVacuum, metadata.Category)
